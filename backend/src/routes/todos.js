@@ -89,7 +89,7 @@ function withNoteImages(todo, userId) {
 /**
  * 校验新建 / 更新的 todo body；返回 { errors, value }
  */
-function validateTodoBody(body, partial = false) {
+function validateTodoBody(body, userId, partial = false) {
   const errors = [];
   const value = {};
 
@@ -150,7 +150,7 @@ function validateTodoBody(body, partial = false) {
       // - 已完成的父 todo 不允许再添加/迁移子项（业务规则：父项完成后冻结子项）
       const parent = db
         .prepare('SELECT id, parent_id, done FROM todos WHERE id = ? AND user_id = ?')
-        .get(pid, req.userId);
+        .get(pid, userId);
       if (!parent) {
         errors.push('parent_id 引用的父 todo 不存在');
       } else if (parent.parent_id != null) {
@@ -214,7 +214,7 @@ router.get('/:id', (req, res) => {
 });
 
 router.post('/', (req, res) => {
-  const { errors, value } = validateTodoBody(req.body, false);
+  const { errors, value } = validateTodoBody(req.body, req.userId, false);
   if (errors.length) return res.status(400).json({ error: errors.join('；') });
 
   const stmt = db.prepare(`
@@ -234,7 +234,7 @@ router.put('/:id', (req, res) => {
     .get(req.params.id, req.userId);
   if (!existing) return res.status(404).json({ error: 'todo 不存在' });
 
-  const { errors, value } = validateTodoBody(req.body, true);
+  const { errors, value } = validateTodoBody(req.body, req.userId, true);
   if (errors.length) return res.status(400).json({ error: errors.join('；') });
 
   // 合并：未传字段保留旧值
