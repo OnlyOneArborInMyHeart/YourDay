@@ -411,21 +411,6 @@ if (logNeedsUserPk) {
   console.log(`[auth] diary_archive_log PK 已迁移为 (date, user_id, kind, item_id)`);
 }
 
-// diary 种子：把 day_themes.title 拷到 diary_entries.title（一次性，幂等）
-// 注意要在 day_themes PK 重建之前/之后都行，但要在 ROOT_USER_ID 之后。
-const _themeSeedRows = db
-  .prepare(`SELECT date, title FROM day_themes WHERE user_id = ?`)
-  .all(ROOT_USER_ID);
-const _insertDiary = db.prepare(
-  `INSERT INTO diary_entries (user_id, date, title) VALUES (?, ?, ?)
-   ON CONFLICT(user_id, date) DO UPDATE SET
-     title = excluded.title,
-     updated_at = datetime('now','localtime')`
-);
-db.transaction((rows) => {
-  for (const r of rows) _insertDiary.run(ROOT_USER_ID, r.date, r.title);
-})(_themeSeedRows);
-
 // 5. day_themes 表 PK 重建：从 (date) 改为 (user_id, date)，让多用户能各有自己的主题
 const themeInfo = db.prepare(`PRAGMA table_info(day_themes)`).all();
 const pkCols = themeInfo.filter((c) => c.pk > 0).map((c) => c.name);
@@ -474,6 +459,22 @@ if (diaryNeedsCompositePk) {
   db.exec(`DROP TABLE _diary_entries_old;`);
   console.log(`[auth] diary_entries PK 已迁移为 (user_id, date)`);
 }
+
+// 把旧版日主题补到日记标题。必须等 diary_entries 的 (user_id, date)
+// 主键迁移完成后再使用 ON CONFLICT；已有日记标题不应在重启时被覆盖。
+const _themeSeedRows = db
+  .prepare(`SELECT date, title FROM day_themes WHERE user_id = ?`)
+  .all(ROOT_USER_ID);
+const _insertDiary = db.prepare(
+  `INSERT INTO diary_entries (user_id, date, title) VALUES (?, ?, ?)
+   ON CONFLICT(user_id, date) DO UPDATE SET
+     title = excluded.title,
+     updated_at = datetime('now','localtime')
+   WHERE diary_entries.title = ''`
+);
+db.transaction((rows) => {
+  for (const r of rows) _insertDiary.run(ROOT_USER_ID, r.date, r.title);
+})(_themeSeedRows);
 
 export default db;
 export { ROOT_USER_ID, ROOT_USERNAME };
